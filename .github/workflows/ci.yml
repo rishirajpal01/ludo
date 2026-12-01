@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
+      - name: Test (race detector)
+        run: go test -race -count=1 ./...
+      - name: Fuzz smoke test
+        run: go test -run '^$' -fuzz FuzzInvariants -fuzztime 20s ./internal/game
+      - name: Engine compiles to WebAssembly (keeps it portable)
+        run: GOOS=wasip1 GOARCH=wasm go build -o /dev/null ./internal/game
+      - name: Build
+        run: go build -o /dev/null ./cmd/server
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright && npx --prefix "$RUNNER_TEMP/pw" playwright install --with-deps chromium
+      - name: Browser end-to-end tests
+        run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node --test e2e/*.test.js
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: [test, e2e]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t ludo:ci .

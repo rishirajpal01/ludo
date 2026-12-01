@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ludo</title>
+<style>
+  :root { --bg:#f3efe6; --ink:#25221d; --muted:#7a7468; --card:#fffdf8; --line:#e2dccd; --accent:#2f6fed;
+          --red:#e5484d; --green:#2fa84f; --yellow:#f2b01e; --blue:#2f6fed; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#17181b; --ink:#eeeae0; --muted:#9a9588; --card:#232529; --line:#363940; } }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; font:16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  [hidden] { display:none !important; }
+  button { font:inherit; cursor:pointer; border:0; border-radius:10px; padding:10px 18px; background:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.4; cursor:default; }
+  button.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); font-weight:500; }
+  input { font:inherit; padding:11px 14px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); width:100%; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; box-shadow:0 6px 24px rgba(0,0,0,.06); }
+
+  /* name + waiting screens */
+  .center { min-height:100vh; display:grid; place-items:center; padding:16px; }
+  .welcome { width:100%; max-width:380px; display:grid; gap:14px; text-align:center; }
+  .logo { display:grid; grid-template-columns:repeat(2, 34px); gap:6px; justify-content:center; margin:0 auto 4px; }
+  .logo i { width:34px; height:34px; border-radius:50%; box-shadow:inset 0 -3px 0 rgba(0,0,0,.18); }
+  h1 { margin:0; font-size:2rem; letter-spacing:.02em; }
+  .sub { color:var(--muted); margin:0; }
+  .seg { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
+  .seg button { background:var(--bg); color:var(--ink); border:2px solid var(--line); padding:8px; font-weight:600; }
+  .seg button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+  .spinner { width:44px; height:44px; margin:4px auto; border-radius:50%; border:5px solid var(--line); border-top-color:var(--accent); animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .err { color:var(--red); min-height:1.4em; margin:0; font-size:.9rem; }
+
+  /* game screen */
+  .game { max-width:1000px; margin:0 auto; padding:16px; display:grid; gap:16px; grid-template-columns:minmax(0,1fr) 300px; align-items:start; }
+  @media (max-width:860px) { .game { grid-template-columns:1fr; } }
+  .boardwrap { padding:10px; }
+  canvas { width:100%; aspect-ratio:1; display:block; border-radius:10px; }
+  .side { display:grid; gap:12px; }
+  .banner { font-weight:700; font-size:1.05rem; padding:12px 14px; border-radius:12px; background:var(--bg); border-left:6px solid var(--muted); }
+  .players { display:grid; gap:8px; }
+  .pl { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:10px; border:2px solid transparent; background:var(--bg); }
+  .pl.turn { border-color:var(--c); }
+  .pl .dot { width:16px; height:16px; border-radius:50%; background:var(--c); flex:none; }
+  .pl .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  .pl .meta { font-size:.8rem; color:var(--muted); }
+  .pips4 { letter-spacing:3px; color:var(--c); }
+  .dicebox { display:flex; align-items:center; gap:14px; }
+  .die { width:72px; height:72px; border-radius:14px; background:#fff; border:2px solid #cfc8b8; display:grid; grid-template:repeat(3,1fr)/repeat(3,1fr); padding:9px; gap:2px; box-shadow:0 4px 0 #cfc8b8; flex:none; }
+  .die i { border-radius:50%; background:transparent; }
+  .die i.on { background:#25221d; }
+  .die.rolling { animation:shake .4s; }
+  @keyframes shake { 20%{transform:rotate(-14deg) translateY(-5px)} 50%{transform:rotate(12deg)} 80%{transform:rotate(-6deg)} }
+  .timer { font-variant-numeric:tabular-nums; color:var(--muted); }
+  #log { list-style:none; margin:0; padding:0; max-height:9em; overflow:auto; font-size:.85rem; color:var(--muted); display:grid; gap:2px; }
+  #log b { color:var(--ink); }
+
+  #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:#25221d; color:#fff; padding:10px 16px; border-radius:10px; max-width:min(92vw,460px); z-index:20; box-shadow:0 6px 24px rgba(0,0,0,.3); font-size:.95rem; }
+  #toast.bad { background:#b3262b; }
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.55); display:grid; place-items:center; padding:16px; z-index:10; }
+  .overlay .card { text-align:center; max-width:340px; display:grid; gap:12px; }
+  .overlay .big { font-size:3rem; line-height:1; }
+</style>
+</head>
+<body>
+
+<!-- 1. name entry -->
+<section id="s-name" class="center">
+  <form id="nameForm" class="card welcome">
+    <div class="logo"><i style="background:var(--red)"></i><i style="background:var(--green)"></i><i style="background:var(--blue)"></i><i style="background:var(--yellow)"></i></div>
+    <h1>Ludo</h1>
+    <p class="sub">Pick a name and a table size.</p>
+    <input id="name" maxlength="20" autocomplete="off" aria-label="Your name" placeholder="Your name" required>
+    <div class="seg" id="modes" role="group" aria-label="Number of players">
+      <button type="button" data-mode="2p" aria-pressed="true">2 players</button>
+      <button type="button" data-mode="3p" aria-pressed="false">3 players</button>
+      <button type="button" data-mode="4p" aria-pressed="false">4 players</button>
+    </div>
+    <button type="submit" id="play">Play</button>
+    <p class="err" id="nameErr"></p>
+  </form>
+</section>
+
+<!-- 2. waiting for opponents -->
+<section id="s-wait" class="center" hidden>
+  <div class="card welcome">
+    <div class="spinner"></div>
+    <h1 style="font-size:1.4rem">Waiting for players…</h1>
+    <p class="sub" id="waitMsg"></p>
+    <button class="ghost" id="cancel">Cancel</button>
+  </div>
+</section>
+
+<!-- 3. game -->
+<section id="s-game" hidden>
+  <div class="game">
+    <div class="card boardwrap"><canvas id="board" width="720" height="720" aria-label="Ludo board"></canvas></div>
+    <aside class="side">
+      <div class="card side">
+        <div class="banner" id="conn" hidden style="border-left-color:var(--red)">Connection lost. Reconnecting…</div>
+        <div class="banner" id="banner"></div>
+        <div class="dicebox">
+          <div class="die" id="die" aria-label="Dice"></div>
+          <div style="display:grid; gap:6px; flex:1">
+            <button id="roll" disabled>Roll dice</button>
+            <span class="timer" id="timer"></span>
+          </div>
+        </div>
+        <div class="players" id="players"></div>
+        <ul id="log"></ul>
+        <button class="ghost" id="leave">Leave match</button>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<div class="overlay" id="over" hidden>
+  <div class="card">
+    <div class="big" id="overIcon"></div>
+    <h2 id="overTitle" style="margin:0"></h2>
+    <p class="sub" id="overSub"></p>
+    <button id="again">Play again</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+
+// ---- Board geometry (15x15 grid) ------------------------------------------
+const rng = (a, b) => { const r = [], s = a <= b ? 1 : -1; for (let v = a; v !== b + s; v += s) r.push(v); return r; };
+const rep = (n, v) => Array(n).fill(v);
+const loop = [];  // loop[i] = cell of absolute square i; red starts at 0, green 13, yellow 26, blue 39
+const seg = (xs, ys) => xs.forEach((x, i) => loop.push([x, ys[i]]));
+seg(rng(1,5), rep(5,6)); seg(rep(6,6), rng(5,0)); seg([7],[0]); seg([8],[0]);
+seg(rep(5,8), rng(1,5)); seg(rng(9,14), rep(6,6)); seg([14],[7]); seg([14],[8]);
+seg(rng(13,9), rep(5,8)); seg(rep(6,8), rng(9,14)); seg([7],[14]); seg([6],[14]);
+seg(rep(5,6), rng(13,9)); seg(rng(5,0), rep(6,8)); seg([0],[7]); seg([0],[6]);
+const COLOURS = ["#e5484d", "#2fa84f", "#f2b01e", "#2f6fed"];
+const NAMES = ["Red", "Green", "Yellow", "Blue"];
+const column = [rng(1,6).map(x => [x,7]), rng(1,6).map(y => [7,y]), rng(13,8).map(x => [x,7]), rng(13,8).map(y => [7,y])];
+const yardOrigin = [[0,0],[9,0],[9,9],[0,9]];
+const yardSlots = [[1.5,1.5],[3.5,1.5],[1.5,3.5],[3.5,3.5]];
+const homeSlot = [[6.35,7.5],[7.5,6.35],[8.65,7.5],[7.5,8.65]];
+const SAFE = new Set([0,8,13,21,26,34,39,47]);
+
+function cellOf(colour, progress, token) {
+  if (progress < 0) { const [ox,oy] = yardOrigin[colour], [sx,sy] = yardSlots[token]; return [ox+sx, oy+sy]; }
+  if (progress === 57) return homeSlot[colour];
+  const [x,y] = progress <= 50 ? loop[(colour*13 + progress) % 52] : column[colour][progress-51];
+  return [x+0.5, y+0.5];
+}
+
+// ---- App state ----------------------------------------------------------------
+let retries = 0, ws = null, st = null, mySeat = -1, roomId = sessionStorage.getItem("ludoRoom"), mode = "2p";
+const tab = new URLSearchParams(location.search).get("tab");
+$("name").value = sessionStorage.getItem("ludoName") ||
+  (tab ? "Player " + tab : "Player " + Math.floor(100 + Math.random() * 900));  // per tab: two tabs must not share a name
+
+function show(id) { for (const s of ["s-name", "s-wait", "s-game"]) $(s).hidden = s !== id; }
+const send = m => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
+
+function connect(onOpen) {
+  const name = sessionStorage.getItem("ludoName");
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?player=${encodeURIComponent(name)}`);
+  const mine = ws;
+  ws.onopen = () => { retries = 0; $("conn").hidden = true; if (roomId) send({ type: "resume", room: roomId }); if (onOpen) onOpen(); };
+  ws.onmessage = e => { try { handle(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+  ws.onclose = () => {
+    if (mine !== ws) return;               // replaced on purpose
+    if (!roomId) { if (!$("s-wait").hidden) toLobby("Lost connection. Please try again."); return; }  // queue entry is gone with the socket
+    if (++retries > 20) { toLobby("Lost connection to the server."); return; }
+    $("conn").hidden = false;              // "reconnecting" strip
+    setTimeout(() => mine === ws && connect(), Math.min(1000 * retries, 5000));
+  };
+}
+
+const ERRORS = {
+  not_your_turn: "It's not your turn.",
+  wrong_phase: "You can't do that right now.",
+  illegal_move: "That token can't move with this roll.",
+  stale_version: null,                       // a harmless double click or retry
+  no_such_room: "That match has ended.",
+  not_in_room: "You're not part of that match.",
+  queue_unavailable: "Matchmaking is busy. Try again in a moment.",
+  name_taken: "Someone is already using that name. Pick another.",
+  rate_limited: "Slow down a little.",
+  busy: "The game is busy, try again.",
+  bad_json: "Something went wrong talking to the server.",
+  unknown_type: "Something went wrong talking to the server.",
+  finished: null,                            // the match is over; the result is already on screen
+};
+let toastTimer;
+function toast(text, bad) {
+  const t = $("toast"); t.textContent = text; t.className = bad ? "bad" : ""; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 4500);
+}
+
+function handle(m) {
+  if (m.type === "matched") {
+    roomId = m.room; mySeat = m.seat; sessionStorage.setItem("ludoRoom", roomId);
+    if ($("s-game").hidden) { resetBoard(); show("s-game"); }
+  } else if (m.type === "state") {
+    st = m; onState(m);
+  } else if (m.type === "error") {
+    const over = st && st.phase === "finished";
+    if (m.code === "name_taken") { sessionStorage.removeItem("ludoName"); toLobby(ERRORS.name_taken); return; }
+    if (m.code === "no_such_room") { if (!over) toLobby(ERRORS.no_such_room); return; }  // never hide a result
+    if (over) return;
+    const text = m.code in ERRORS ? ERRORS[m.code] : "Something went wrong (" + m.code + ").";
+    if (text) toast(text, true);
+    if (m.code === "queue_unavailable" && !$("s-wait").hidden) toLobby(text);
+  }
+}
+
+function toLobby(msg) {
+  sessionStorage.removeItem("ludoRoom"); roomId = null; st = null;
+  $("over").hidden = true; $("nameErr").textContent = msg || ""; $("play").disabled = false;
+  show("s-name");
+}
+
+// ---- Screen 1 + 2: name, queue ---------------------------------------------------
+$("modes").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  mode = b.dataset.mode;
+  for (const x of $("modes").children) x.setAttribute("aria-pressed", x === b);
+};
+$("nameForm").onsubmit = e => {
+  e.preventDefault();
+  const name = $("name").value.trim();
+  if (!name) return;
+  sessionStorage.setItem("ludoName", name);
+  $("play").disabled = true;
+  $("waitMsg").textContent = mode === "2p" ? "Open this page in a second tab or send the link to a friend." : `Need ${mode[0]} players in total.`;
+  show("s-wait");
+  const queue = () => send({ type: "queue", mode });
+  if (ws) { const old = ws; ws = null; old.close(); }  // fresh connection: the name may have changed
+  connect(queue);
+};
+$("cancel").onclick = () => { send({ type: "cancel" }); $("play").disabled = false; show("s-name"); };
+$("leave").onclick = () => { if (roomId) send({ type: "leave", room: roomId }); toLobby(""); };
+$("again").onclick = () => toLobby("");
+$("roll").onclick = () => { if (!st) return; $("roll").disabled = true; send({ type: "roll", room: roomId, v: st.v }); };
+
+// ---- Screen 3: game --------------------------------------------------------------
+const cv = $("board"), ctx = cv.getContext("2d"), U = cv.width / 15;
+const shown = new Map();  // "seat:token" -> {x,y} currently drawn (animated toward its target)
+let targets = [], hit = [], prevMissed = 0;
+
+function resetBoard() { prevMissed = 0; shown.clear(); targets = []; hit = []; $("log").innerHTML = ""; $("over").hidden = true; }
+
+function computeTargets() {
+  const seen = new Map();
+  targets = [];
+  st.players.forEach((p, seat) => p.tokens.forEach((prog, t) => {
+    const [x, y] = cellOf(p.colour, prog, t);
+    const k = x + "," + y, n = seen.get(k) || 0; seen.set(k, n + 1);
+    const off = prog >= 0 && prog !== 57 ? n * 0.2 : 0;  // fan out stacked tokens
+    targets.push({ key: seat + ":" + t, seat, t, colour: p.colour, x: x + off, y: y - off });
+  }));
+}
+
+function onState(m) {
+  computeTargets();
+  const myTurn = m.turn === mySeat && m.phase !== "finished";
+  const legal = new Set(myTurn && m.phase === "awaiting_move" ? m.legal || [] : []);
+  hit = targets.filter(tk => tk.seat === mySeat && legal.has(tk.t));
+
+  // players panel
+  $("players").innerHTML = m.players.map((p, i) =>
+    `<div class="pl ${i === m.turn && m.phase !== "finished" ? "turn" : ""}" style="--c:${COLOURS[p.colour]}">` +
+    `<span class="dot"></span><span class="nm">${esc(p.id)}${i === mySeat ? " (you)" : ""}</span>` +
+    `<span class="meta">${p.out ? "out" : !p.online ? "offline" : p.missed ? `missed ${p.missed}/${m.maxMissed}` : ""}</span>` +
+    `<span class="pips4" title="${p.home} of 4 home">${"●".repeat(p.home)}${"○".repeat(4 - p.home)}</span></div>`).join("");
+
+  // inactivity warning: the server played our turn because the timer ran out
+  const me = m.players[mySeat];
+  if (me && m.phase !== "finished") {
+    if (me.missed > prevMissed) toast(`Your turn timed out and was played for you (${me.missed} of ${m.maxMissed} misses). ${m.maxMissed} in a row forfeits the game.`, true);
+    prevMissed = me.missed;
+  }
+
+  // dice + banner
+  const rolledNow = (m.events || []).some(e => e.kind === "rolled");
+  setDie(m.rolled || lastRoll(m.events));
+  if (rolledNow) { $("die").classList.remove("rolling"); void $("die").offsetWidth; $("die").classList.add("rolling"); }
+  $("roll").disabled = !(myTurn && m.phase === "awaiting_roll");
+  const banner = $("banner"), who = m.players[m.turn];
+  banner.style.borderLeftColor = COLOURS[who ? who.colour : 0];
+  if (m.phase === "finished") banner.textContent = "Game over";
+  else if (myTurn) banner.textContent = m.phase === "awaiting_roll" ? "Your turn: roll the dice" : "Pick a glowing token to move";
+  else banner.textContent = `Waiting for ${who ? who.id : "…"}`;
+
+  logEvents(m);
+  if (m.phase === "finished") finish(m);
+}
+
+const lastRoll = evs => { for (let i = (evs || []).length - 1; i >= 0; i--) if (evs[i].kind === "rolled") return evs[i].dice; return 0; };
+
+function setDie(n) {
+  const layout = { 0:[], 1:[4], 2:[0,8], 3:[0,4,8], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8] }[n] || [];
+  $("die").innerHTML = Array.from({ length: 9 }, (_, i) => `<i class="${layout.includes(i) ? "on" : ""}"></i>`).join("");
+}
+
+function logEvents(m) {
+  const ul = $("log");
+  (m.events || []).forEach(e => {
+    const p = m.players[e.player]; if (!p) return;
+    const who = `<b style="color:${COLOURS[p.colour]}">${esc(p.id)}</b>`;
+    const text = { rolled: `${who} rolled ${e.dice}`, moved: `${who} moved token ${e.token + 1}`,
+      captured: `${who}'s token ${e.token + 1} was captured`, turn_passed: `${who} has no move`,
+      player_out: `${who} left the game` }[e.kind];
+    if (text) { const li = document.createElement("li"); li.innerHTML = text; ul.prepend(li); }
+  });
+  while (ul.children.length > 40) ul.lastChild.remove();
+}
+
+function finish(m) {
+  sessionStorage.removeItem("ludoRoom"); roomId = null;  // match over: do not try to resume it
+  $("toast").hidden = true;                                // a stale error must not sit on top of the result
+  const w = m.players[m.winner], me = m.players[mySeat], won = m.winner === mySeat;
+  let icon, title, sub;
+  if (won) {
+    icon = "🏆"; title = "You win!";
+    sub = { home: "All four of your tokens are home.",
+            forfeit: "Everyone else left or ran out of time, so you win by default.",
+            time_limit: "The match time limit was reached and you were furthest ahead." }[m.reason] || "";
+  } else {
+    icon = "🎲"; title = `${w ? w.id : "Nobody"} wins`;
+    sub = me && me.out ? `You were removed after ${m.maxMissed} missed turns in a row.`
+        : { home: "All four of their tokens are home.",
+            forfeit: "You were the last one out of the game.",
+            time_limit: "The match time limit was reached." }[m.reason] || "";
+  }
+  $("overIcon").textContent = icon; $("overTitle").textContent = title; $("overSub").textContent = sub;
+  setTimeout(() => { if (st && st.phase === "finished") $("over").hidden = false; }, 700);
+}
+
+// click / tap a glowing token
+cv.addEventListener("click", e => {
+  if (!st || !hit.length) return;
+  const r = cv.getBoundingClientRect(), k = cv.width / r.width;
+  const px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k;
+  let best = null, bd = U * 0.6;
+  for (const h of hit) { const d = Math.hypot(h.x * U - px, h.y * U - py); if (d < bd) { best = h; bd = d; } }
+  if (best) send({ type: "move", room: roomId, v: st.v, token: best.t });
+});
+cv.addEventListener("mousemove", e => {
+  const r = cv.getBoundingClientRect(), k = cv.width / r.width;
+  const px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k;
+  cv.style.cursor = hit.some(h => Math.hypot(h.x * U - px, h.y * U - py) < U * 0.6) ? "pointer" : "default";
+});
+
+// ---- Drawing ------------------------------------------------------------------------
+function drawBoard(dark) {
+  const rect = (x,y,w,h,c) => { ctx.fillStyle = c; ctx.fillRect(x*U, y*U, w*U, h*U); };
+  const paper = dark ? "#2b2d32" : "#fffdf8", line = dark ? "#4a4d55" : "#cfc8b8";
+  rect(0,0,15,15, paper);
+  yardOrigin.forEach(([x,y], i) => {
+    rect(x,y,6,6, COLOURS[i]); rect(x+1,y+1,4,4, paper);
+    yardSlots.forEach(([sx,sy]) => { ctx.beginPath(); ctx.arc((x+sx)*U, (y+sy)*U, U*0.5, 0, 7); ctx.fillStyle = COLOURS[i] + "33"; ctx.fill(); });
+  });
+  const cell = (x,y,c) => { if (c) rect(x,y,1,1,c); ctx.strokeStyle = line; ctx.strokeRect(x*U, y*U, U, U); };
+  loop.forEach(([x,y], i) => {
+    cell(x, y, i % 13 === 0 ? COLOURS[i/13] : null);
+    if (SAFE.has(i) && i % 13 !== 0) { ctx.fillStyle = dark ? "#8a8d96" : "#9a9588"; ctx.font = `${U*0.7}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("★", (x+.5)*U, (y+.55)*U); }
+  });
+  column.forEach((cells, i) => cells.forEach(([x,y]) => cell(x, y, COLOURS[i])));
+  [[6,6,6,9,0],[6,6,9,6,1],[9,6,9,9,2],[6,9,9,9,3]].forEach(([ax,ay,bx,by,c]) => {
+    ctx.fillStyle = COLOURS[c]; ctx.beginPath();
+    ctx.moveTo(ax*U, ay*U); ctx.lineTo(bx*U, by*U); ctx.lineTo(7.5*U, 7.5*U); ctx.fill();
+  });
+}
+
+function drawToken(x, y, colour, label, glow, pulse) {
+  ctx.save();
+  if (glow) { ctx.shadowColor = "#fff"; ctx.shadowBlur = 10 + pulse * 10; }
+  ctx.beginPath(); ctx.arc(x, y, U * 0.38, 0, 7); ctx.fillStyle = COLOURS[colour]; ctx.fill();
+  ctx.restore();
+  ctx.lineWidth = glow ? 4 : 2; ctx.strokeStyle = glow ? "#fff" : "rgba(255,255,255,.85)"; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, U * 0.38, 0, 7); ctx.lineWidth = 1; ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.stroke();
+  if (label) { ctx.fillStyle = "#fff"; ctx.font = `bold ${U*0.42}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(label, x, y + 1); }
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if ($("s-game").hidden || !st) return;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  drawBoard(matchMedia("(prefers-color-scheme: dark)").matches);
+  const pulse = (Math.sin(now / 220) + 1) / 2, canMove = new Set(hit.map(h => h.key));
+  // slide each token toward its target; the moving ones draw last (on top)
+  const drawn = targets.map(tk => {
+    let s = shown.get(tk.key);
+    if (!s) { s = { x: tk.x, y: tk.y }; shown.set(tk.key, s); }
+    s.x += (tk.x - s.x) * 0.25; s.y += (tk.y - s.y) * 0.25;
+    if (Math.hypot(tk.x - s.x, tk.y - s.y) < 0.01) { s.x = tk.x; s.y = tk.y; }
+    return { tk, s, moving: s.x !== tk.x || s.y !== tk.y };
+  }).sort((a, b) => a.moving - b.moving);
+  drawn.forEach(({ tk, s }) => drawToken(s.x * U, s.y * U, tk.colour, tk.seat === mySeat ? tk.t + 1 : "", canMove.has(tk.key), pulse));
+  if (st.phase !== "finished") {
+    const left = Math.max(0, Math.ceil((st.turnEndsAt - Date.now()) / 1000));
+    $("timer").textContent = left + "s left";
+  } else $("timer").textContent = "";
+}
+requestAnimationFrame(frame);
+setDie(0);
+
+// Resume after a refresh
+if (roomId && sessionStorage.getItem("ludoName")) { resetBoard(); show("s-game"); connect(); }
+else { roomId = null; $("name").focus(); $("name").select(); }
+</script>
+</body>
+</html>
